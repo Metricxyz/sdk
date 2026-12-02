@@ -37,6 +37,10 @@ use CREATE2 and CREATE3; wrapped native differs per chain.
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
 | PriceVelocityGuardExtension | `0xEbc53e61078976118E384f110c262A263decB84B` |
+| ImmutableAppPoolHelper (not on Elysium) | `0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251` |
+| AnchoredProviderFactory (not on Elysium) | `0xa18ac3d0E2622C9d53C08967DE04bDb232480f22` |
+| ImmutableAppPoolHelper, legacy version 1 (existing pools; not on Elysium) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |
+| AnchoredProviderFactory, legacy version 1 (not on Elysium) | `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A` |
 | WETH (Ethereum) | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` |
 | WETH (Base / MegaETH) | `0x4200000000000000000000000000000000000006` |
 | WETH (Arbitrum) | `0x82aF49447D8a07e3bd95BD0d56f35241523fBab1` |
@@ -48,6 +52,12 @@ use CREATE2 and CREATE3; wrapped native differs per chain.
 | WMON (Monad) | `0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A` |
 | WHYPE (Elysium) | `0xbA876237B0F021A6c6D852d6c26E107997cC5E81` |
 | WOKB (X Layer) | `0xe538905cf8410324e03A5A23C1c177a474D59b2b` |
+
+`addresses.immutableAppPoolHelper` / `anchoredProviderFactory` are the current APP pair. Earlier pairs are in
+`addresses.legacyAppVersions`, keyed by version (`legacyAppVersions[1]` is the first pair): a helper only
+accepts providers from its own factory, so pools on an earlier factory's providers keep using that version's
+helper. `getImmutableAppPoolHelperForFactory(chainId, factory)` returns the right helper for any bundled
+factory, current or legacy.
 
 `MetricOmmPoolDataProvider` is the deployed lens: pool reads (`slot0`, `binStates`, `positionBinShares`, …). Pass `addresses.dataProvider` to read helpers and liquidity builders (`dataProviderAddress` param). There is no separate StateView deployment — use `dataProvider` for all lens reads.
 
