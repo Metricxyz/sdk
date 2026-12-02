@@ -39,8 +39,10 @@ export {
   isChainSupported,
   getSupportedChainIds,
   isChainDeployed,
+  getImmutableAppPoolHelperForFactory,
   type ChainAddresses,
   type DeployedChainId,
+  type LegacyAppVersion,
 } from "./addresses.js";
 
 // ============ ABIs ============

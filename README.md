@@ -107,8 +107,16 @@ The protocol contracts have the same address on every chain:
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
 | PriceVelocityGuardExtension | `0xEbc53e61078976118E384f110c262A263decB84B` |
-| ImmutableAppPoolHelper (not on Elysium, X Layer) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |
-| AnchoredProviderFactory (not on Elysium) | `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A` |
+| ImmutableAppPoolHelper (not on Elysium) | `0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251` |
+| AnchoredProviderFactory (not on Elysium) | `0xa18ac3d0E2622C9d53C08967DE04bDb232480f22` |
+| ImmutableAppPoolHelper, legacy version 1 (existing pools; not on Elysium) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |
+| AnchoredProviderFactory, legacy version 1 (not on Elysium) | `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A` |
+
+`addresses.immutableAppPoolHelper` / `anchoredProviderFactory` are the current APP pair. Earlier
+pairs are in `addresses.legacyAppVersions`, keyed by version (`legacyAppVersions[1]` is the first
+pair): a helper only accepts providers from its own factory, so pools on an earlier factory's
+providers keep using that version's helper. `getImmutableAppPoolHelperForFactory(chainId, factory)`
+returns the right helper for any bundled factory, current or legacy.
 
 The wrapped native token (`addresses.wrappedNative`) differs per chain:
 
