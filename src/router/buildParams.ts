@@ -48,7 +48,7 @@ export async function buildExactInputSingleParams(
   params: BuildExactInputSingleParams,
 ): Promise<ExactInputSingleParams> {
   const slippageBps = toSlippageBps(params.slippagePercent);
-  const { zeroForOnes } = await resolveSwapPath(
+  const { zeroForOnes, extensionDatas } = await resolveSwapPath(
     params.publicClient,
     params.tokenIn,
     params.tokenOut,
@@ -83,7 +83,7 @@ export async function buildExactInputSingleParams(
     recipient: params.recipient,
     deadline: params.deadline,
     priceLimitX64,
-    extensionData: params.extensionData,
+    extensionData: extensionDatas[0]!,
   };
 }
 
@@ -95,7 +95,7 @@ export async function buildExactOutputSingleParams(
   params: BuildExactOutputSingleParams,
 ): Promise<ExactOutputSingleParams> {
   const slippageBps = toSlippageBps(params.slippagePercent);
-  const { zeroForOnes } = await resolveSwapPath(
+  const { zeroForOnes, extensionDatas } = await resolveSwapPath(
     params.publicClient,
     params.tokenIn,
     params.tokenOut,
@@ -130,7 +130,7 @@ export async function buildExactOutputSingleParams(
     recipient: params.recipient,
     deadline: params.deadline,
     priceLimitX64,
-    extensionData: params.extensionData,
+    extensionData: extensionDatas[0]!,
   };
 }
 

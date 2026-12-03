@@ -12,6 +12,7 @@ import {
   type WalletClient,
 } from "viem";
 import { POOL_FACTORY_ABI } from "../constants.js";
+import { getSimulationAccount } from "../utils/simulationAccount.js";
 
 export interface FactoryAssetBalance {
   asset: Address;
@@ -132,7 +133,7 @@ export async function collectFactoryFees(
         abi: POOL_FACTORY_ABI,
         functionName: "collectEth",
         args: [target, item.amount],
-        account,
+        account: getSimulationAccount(walletClient, account),
       });
 
       const hash = await walletClient.writeContract(request);
@@ -156,7 +157,7 @@ export async function collectFactoryFees(
       abi: POOL_FACTORY_ABI,
       functionName: "collectTokens",
       args: [item.asset, target, item.amount],
-      account,
+      account: getSimulationAccount(walletClient, account),
     });
 
     const hash = await walletClient.writeContract(request);

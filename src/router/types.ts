@@ -67,7 +67,7 @@ export interface BuildExactInputSingleParams {
   extensionData?: Hex;
   /** Override when `addresses.quoter` is unset. */
   quoterAddress?: Address;
-  /** `addresses.wrappedNative` — required when `tokenIn` or `tokenOut` is native (zero address). */
+  /** Not read by the builders; pass `wrappedNative` to the native-payment or unwrap helper instead. */
   wrappedNative?: Address;
 }
 
@@ -85,6 +85,7 @@ export interface BuildExactOutputSingleParams {
   deadline: bigint;
   extensionData?: Hex;
   quoterAddress?: Address;
+  /** Not read by the builders; pass `wrappedNative` to the native-payment or unwrap helper instead. */
   wrappedNative?: Address;
 }
 
@@ -134,6 +135,7 @@ export interface BuildExactInputParams {
   slippagePercent: number;
   deadline: bigint;
   quoterAddress?: Address;
+  /** Not read by the builders; pass `wrappedNative` to the native-payment or unwrap helper instead. */
   wrappedNative?: Address;
 }
 
@@ -150,6 +152,7 @@ export interface BuildExactOutputParams {
   slippagePercent: number;
   deadline: bigint;
   quoterAddress?: Address;
+  /** Not read by the builders; pass `wrappedNative` to the native-payment or unwrap helper instead. */
   wrappedNative?: Address;
 }
 

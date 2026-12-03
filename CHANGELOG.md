@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.5] - 2026-12-03
+
+### Fixed
+
+- **`buildExactInputSingleParams` / `buildExactOutputSingleParams`** — return `extensionData: "0x"` when none is given, so their output can be passed straight to `MetricOmmSimpleRouterAbi` with viem's `writeContract`. Previously `extensionData` was `undefined` and encoding threw `Cannot read properties of undefined (reading 'length')`.
+- **`registerPool`, `createPool`, `createPoolViaImmutableAppPoolHelper`, `collectFactoryFees`** — sign with the wallet client's own account when it is `account`. With a local signer (`privateKeyToAccount`), they previously sent an unsigned `eth_sendTransaction`, which RPCs reject (`Unknown account` / `Missing or invalid parameters`).
+- **README / HOW_TO examples** — corrected examples that failed against 0.7.4: single-hop swap via the router ABI, remove liquidity (percentage builder, tuple result, `encodeRemoveLiquidityCalldata`), weighted and exact-shares adds with fixed bins outside narrow pools' range, and the stop-loss extension address (`addresses.extensions.oracleValueStopLossExtension`).
+
+### Added
+
+- **Tested doc examples** — README and HOW_TO code blocks are generated from `examples/*.ts`, which run against a locally deployed protocol in `npm test` (or are typechecked). `npm run docs:sync` regenerates the docs; `npm run verify` fails when they drift.
+- **Docs: pools that receive their price with the trade** — why live quotes, param builders, `getQuote` and swap simulations revert between trades on such pools.
+
+### Changed
+
+- **README / HOW_TO restructured** — the README is now install, a quick start, a task map, addresses and development; every recipe lives once in HOW_TO.md with the inputs it needs. Corrected stale claims: the periphery pin, `quoterAddress` being optional, `createPool`'s `account` argument, allowlists configured through extensions, removals needing the owner rather than an approval, and the weighted builder already returning cursor bounds.
+- **JSDoc** — fixed the `buildAddLiquidityExactSharesParamsFromBinTargets` example (it did not compile), the remove-flow summary in the liquidity module, `curBinDistFromProvidedPricePercent` (a percent, not E6) and the swap builders' unused `wrappedNative` field.
+
 ## [0.7.4] - 2026-11-19
 
 ### Added
