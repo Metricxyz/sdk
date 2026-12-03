@@ -1,28 +1,98 @@
 # @metric.xyz/metric-omm-sdk-v1
 
-TypeScript SDK for **v1** Metric OMM contracts: **SimpleRouter**, **SwapQuoter**, **LiquidityAdder**, pool `addLiquidity` / `removeLiquidity`, **extensions**, and factory-backed reads.
+TypeScript SDK for the v1 Metric OMM contracts, built on [viem](https://viem.sh): swaps through
+the SimpleRouter, live quotes, adding and removing liquidity, pool creation, extensions and pool
+reads. Every helper is exported from the package root; ABIs come from the `/abis` subpath.
 
-Pinned **metric-periphery** `ed58520348f2eb05ba1903145c0a91f69cd0afde`
-(Metric Core `d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575` via periphery
-`lib/metric-core`).
-
-## Installation
+## Install
 
 ```bash
 npm install @metric.xyz/metric-omm-sdk-v1 viem
 ```
 
-Helpers are exported from the package root:
+## Quick start
 
+Create the clients and load the deployed addresses for your chain. `privateKey` is your hex key.
+
+<!-- snippet: examples/setupClients.ts -->
 ```typescript
 import * as v1 from "@metric.xyz/metric-omm-sdk-v1";
+import { createPublicClient, createWalletClient, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { mainnet } from "viem/chains";
+
+const account = privateKeyToAccount(privateKey);
+const publicClient = createPublicClient({ chain: mainnet, transport: http() });
+const walletClient = createWalletClient({ account, chain: mainnet, transport: http() });
+
+const addresses = v1.getAddressesOrThrow(v1.ChainId.ETHEREUM);
 ```
+<!-- /snippet -->
 
-## Deployed addresses
+Swap `amountIn` of `tokenIn` for `tokenOut` in one `pool`. Addresses are viem `Address` values
+and amounts are `bigint` base units (`parseUnits("1.5", decimals)`). The builder quotes the pool
+and turns `slippagePercent` into `amountOutMinimum`; the router pulls `tokenIn`, so approve it
+first.
 
-Protocol contracts share deterministic addresses on Ethereum, Base, Arbitrum,
-Avalanche, BNB, Polygon, MegaETH, HyperEVM, Monad, Robinhood, Elysium, and X Layer. Deployments
-use CREATE2 and CREATE3; wrapped native differs per chain.
+<!-- snippet: examples/swapSingleHop.ts -->
+```typescript
+import { erc20Abi } from "viem";
+import {
+  buildExactInputSingleParams,
+  encodeExactInputSingleCalldata,
+} from "@metric.xyz/metric-omm-sdk-v1";
+
+const params = await buildExactInputSingleParams({
+  publicClient,
+  pool,
+  tokenIn,
+  tokenOut,
+  recipient: walletClient.account.address,
+  amountIn,
+  slippagePercent: 0.5,
+  deadline: BigInt(Math.floor(Date.now() / 1000) + 20 * 60),
+  quoterAddress: addresses.quoter,
+});
+
+const approveHash = await walletClient.writeContract({
+  address: tokenIn,
+  abi: erc20Abi,
+  functionName: "approve",
+  args: [addresses.simpleRouter, amountIn],
+});
+await publicClient.waitForTransactionReceipt({ hash: approveHash });
+
+const hash = await walletClient.sendTransaction({
+  to: addresses.simpleRouter,
+  data: encodeExactInputSingleCalldata(params),
+});
+```
+<!-- /snippet -->
+
+Every other task has a tested recipe in [HOW_TO.md](./HOW_TO.md):
+
+| Task | Recipe | Send to | Approve |
+| --- | --- | --- | --- |
+| Swap, multihop or with ETH | [Swaps](./HOW_TO.md#swaps) | `addresses.simpleRouter` | `tokenIn` on the router (paying in ETH: WETH, for any shortfall) |
+| Quote without swapping | [Quotes](./HOW_TO.md#quotes) | read only | — |
+| Add liquidity | [Add liquidity](./HOW_TO.md#add-liquidity) | `addresses.liquidityAdder` | both pool tokens on the adder |
+| Remove liquidity | [Remove liquidity](./HOW_TO.md#remove-liquidity) | the pool, from the position owner | nothing |
+| Create a pool | [Create a pool](./HOW_TO.md#create-a-pool) | `addresses.factory` | nothing |
+| Read pool state | [Read a pool](./HOW_TO.md#read-a-pool) | read only | — |
+| Swap with an aggregator fallback | [External swap fallback](./HOW_TO.md#swap-with-an-external-fallback) | `addresses.simpleRouter` | `tokenIn` on the router |
+
+Builders and encoders return params or calldata and never send; send it to the **Send to**
+address. Only helpers that take a `walletClient` (`createPool`, `registerPool`) submit
+transactions themselves. For swaps, `addresses.simpleRouter` is also the approval spender and any
+`simpleRouter` argument.
+
+## Supported chains and addresses
+
+`getAddressesOrThrow(chainId)` returns every address below. `getSupportedChainIds()` lists the 12
+bundled chains (Ethereum, Base, Arbitrum, Avalanche, BNB, Polygon, MegaETH, HyperEVM, Monad,
+Robinhood, Elysium and X Layer); `isChainSupported(chainId)` checks one.
+
+The protocol contracts have the same address on every chain:
 
 | Contract | Address |
 | -------- | ------- |
@@ -37,318 +107,42 @@ use CREATE2 and CREATE3; wrapped native differs per chain.
 | SwapAllowlistExtension | `0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582` |
 | OracleValueStopLossExtension | `0xE4038fA09f0bB9963068afaF97BE0c045155090D` |
 | PriceVelocityGuardExtension | `0xEbc53e61078976118E384f110c262A263decB84B` |
-| WETH (Ethereum) | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` |
-| WETH (Base / MegaETH) | `0x4200000000000000000000000000000000000006` |
-| WETH (Arbitrum) | `0x82aF49447D8a07e3bd95BD0d56f35241523fBab1` |
-| WAVAX (Avalanche) | `0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7` |
-| WBNB (BNB) | `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c` |
-| WMATIC (Polygon) | `0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270` |
-| WETH (Robinhood) | `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` |
-| WHYPE (HyperEVM) | `0x5555555555555555555555555555555555555555` |
-| WMON (Monad) | `0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A` |
-| WHYPE (Elysium) | `0xbA876237B0F021A6c6D852d6c26E107997cC5E81` |
-| WOKB (X Layer) | `0xe538905cf8410324e03A5A23C1c177a474D59b2b` |
-
-`MetricOmmPoolDataProvider` is the deployed lens: pool reads (`slot0`, `binStates`, `positionBinShares`, …). Pass `addresses.dataProvider` to read helpers and liquidity builders (`dataProviderAddress` param). There is no separate StateView deployment — use `dataProvider` for all lens reads.
-
-```typescript
-import { getAddressesOrThrow, ChainId } from "@metric.xyz/metric-omm-sdk-v1";
-
-const a = getAddressesOrThrow(ChainId.ETHEREUM);
-// same protocol addresses on Base, Arbitrum, Avalanche, BNB, Polygon, MegaETH, HyperEVM, Monad, Robinhood, Elysium, X Layer
-```
-
-Use `isChainSupported` / `getSupportedChainIds` for the twelve bundled chains.
-
-The SimpleRouter supports sequences and external swaps on every bundled chain.
-The ExternalSwapExecutor's `router()` points to the SimpleRouter above.
-
-Calldata builders use addresses supplied by the caller; they do not select the
-transaction's `to` address or update application runtime configuration. Use the
-same router for the transaction target, user token approval, and unwrap helpers,
-and pass its `externalSwapExecutor` as `fallback.executor`.
-
-## Swaps (SimpleRouter)
-
-### Single hop
-
-```typescript
-import {
-  buildExactInputSingleParams,
-  getAddressesOrThrow,
-  ChainId,
-} from "@metric.xyz/metric-omm-sdk-v1";
-import { MetricOmmSimpleRouterAbi } from "@metric.xyz/metric-omm-sdk-v1/abis";
-
-const addresses = getAddressesOrThrow(ChainId.ETHEREUM);
-
-const params = await buildExactInputSingleParams({
-  publicClient,
-  pool: poolAddress,
-  tokenIn,
-  tokenOut,
-  recipient: account,
-  amountIn: 1_000_000_000_000_000_000n,
-  slippagePercent: 0.5,
-  deadline: BigInt(Math.floor(Date.now() / 1000) + 1200),
-  quoterAddress, // pass deployed MetricOmmSwapQuoter address
-});
-
-await walletClient.writeContract({
-  address: addresses.simpleRouter,
-  abi: MetricOmmSimpleRouterAbi,
-  functionName: "exactInputSingle",
-  args: [params],
-  account,
-});
-```
-
-### Multihop
-
-```typescript
-import { buildExactInputParams, encodeExactInputCalldata } from "@metric.xyz/metric-omm-sdk-v1";
-
-const pathParams = await buildExactInputParams({
-  publicClient,
-  tokenIn,
-  tokenOut,
-  pools: [poolA, poolB],
-  recipient: account,
-  amountIn,
-  slippagePercent: 0.5,
-  deadline,
-  quoterAddress,
-});
-
-await walletClient.sendTransaction({
-  to: addresses.simpleRouter,
-  data: encodeExactInputCalldata(pathParams),
-  account,
-});
-```
-
-Approve the **SimpleRouter** for input tokens (ERC-20 path). Swap allowlist extensions gate the **router contract address**, not the end-user EOA.
-
-### Native ETH
-
-**Exact input + native payment:** use `prepareExactInputSingleSupportingNativePaymentCalldata` / `prepareExactInputSupportingNativePaymentCalldata` (multicall + `refundETH`). Set `msg.value` on the transaction yourself.
-
-**Exact output + native payment:** use `prepareExactOutputSingleSupportingNativePaymentCalldata` / `prepareExactOutputSupportingNativePaymentCalldata` (multicall + `refundETH`). Set `msg.value` on the transaction yourself.
-
-These swap helpers take `chainId: number | null` and `wrappedNative: Address | null` as their final arguments. Supply a chain ID to resolve the wrapped-native address, an explicit address to check against, or both (which must agree). Pass `null, null` to explicitly skip token validation.
-
-**ETH output (unwrap):** use `prepareExactInputSingleAndUnwrapCalldata` / `prepareExactInputAndUnwrapCalldata` (or exact-output variants).
-
-```typescript
-import {
-  ChainId,
-  getAddressesOrThrow,
-  buildExactInputSingleParams,
-  prepareExactInputSingleSupportingNativePaymentCalldata,
-  prepareExactInputSingleAndUnwrapCalldata,
-} from "@metric.xyz/metric-omm-sdk-v1";
-
-const chainId = ChainId.ETHEREUM;
-const addresses = getAddressesOrThrow(chainId);
-const quoterAddress = addresses.quoter;
-
-// ETH → ERC-20: build params with tokenIn = addresses.wrappedNative, then:
-const params = await buildExactInputSingleParams({ /* … */, quoterAddress });
-const swapData = prepareExactInputSingleSupportingNativePaymentCalldata(params, chainId, null);
-await walletClient.sendTransaction({ to: addresses.simpleRouter, data: swapData, value: params.amountIn, account });
-
-// ERC-20 → ETH: tokenOut = wrappedNative, then unwrap via multicall:
-const unwrapData = prepareExactInputSingleAndUnwrapCalldata(params, addresses.simpleRouter, chainId, null);
-await walletClient.sendTransaction({ to: addresses.simpleRouter, data: unwrapData, account });
-```
-
-**Exact input + native payment:** pass any `msg.value` ≤ `amountIn`; the router uses native ETH first and pulls the rest from wrappedNative (approve the router). Unused native ETH is refunded.
-
-**Exact output + native payment:** pass any `msg.value`; if it is less than the `amountIn` calculated during the swap, the remainder is charged from WETH (reverts if insufficient). Unused native ETH is refunded.
-
-### Route API → swap
-
-When routing comes from `POST /public/v1/evm/:chain_id/route`, convert the JSON response into swap params without re-quoting. Request `maxRoutes: 1` for single-path execution (split routes are rejected by the SDK mappers).
-
-```typescript
-import {
-  prepareExactInputFromRoute,
-  prepareExactOutputFromRoute,
-  encodeExactInputSingleCalldata,
-  encodeExactInputCalldata,
-  encodeExactOutputSingleCalldata,
-  encodeExactOutputCalldata,
-} from "@metric.xyz/metric-omm-sdk-v1";
-
-const route = await fetch(`${routeApiBase}/public/v1/evm/${chainId}/route`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    tokenIn,
-    tokenOut,
-    amountIn: amountIn.toString(),
-    maxRoutes: 1,
-  }),
-}).then((r) => r.json());
-
-const prepared =
-  route.tradeType === "exact_out"
-    ? await prepareExactOutputFromRoute({
-        publicClient,
-        route,
-        recipient: account,
-        deadline: BigInt(Math.floor(Date.now() / 1000) + 1200),
-        slippagePercent: 0.5,
-      })
-    : await prepareExactInputFromRoute({
-        publicClient,
-        route,
-        recipient: account,
-        deadline: BigInt(Math.floor(Date.now() / 1000) + 1200),
-        slippagePercent: 0.5,
-      });
-
-const data =
-  prepared.kind === "single"
-    ? route.tradeType === "exact_out"
-      ? encodeExactOutputSingleCalldata(prepared.params)
-      : encodeExactInputSingleCalldata(prepared.params)
-    : route.tradeType === "exact_out"
-      ? encodeExactOutputCalldata(prepared.params)
-      : encodeExactInputCalldata(prepared.params);
-
-await walletClient.sendTransaction({ to: addresses.simpleRouter, data, account });
-```
-
-Pair with `prepareExactInputSingleSupportingNativePaymentCalldata` and set `msg.value` when `tokenIn` is native ETH (route `tokenIn` should be wrapped native).
-
-## Quotes (SwapQuoter)
-
-Live quotes simulate the quoter contract (eth_call). Pass `quoterAddress` with the deployed **MetricOmmSwapQuoter** address.
-
-```typescript
-import { quoteLiveExactInSingle, quoteLiveExactIn } from "@metric.xyz/metric-omm-sdk-v1";
-
-const single = await quoteLiveExactInSingle({
-  publicClient,
-  pool: poolAddress,
-  tokenIn,
-  tokenOut,
-  recipient: account,
-  amountIn,
-  quoterAddress,
-});
-
-const path = await quoteLiveExactIn({
-  publicClient,
-  tokenIn,
-  tokenOut,
-  pools: [poolA, poolB],
-  recipient: account,
-  amountIn,
-  quoterAddress,
-});
-```
-
-Hypothetical quotes: `quoteHypotheticalExactInputSingle`, `quoteHypotheticalExactInput`, and exact-output variants with per-pool bid/ask prices.
-
-## Liquidity (LiquidityAdder)
-
-- **Add (EOA):** approve **LiquidityAdder** (`addresses.liquidityAdder`), then `addLiquidityExactShares` / `addLiquidityWeighted` on the adder (see `encodeAddLiquidity*` helpers).
-- **Remove:** `removeLiquidity` on the pool — build deltas with `buildModifyLiquidityArgsForRemoval` / `encodeRemoveLiquidityCalldata`. There is no native-ETH remove path.
-
-### Native ETH (add only)
-
-Same multicall pattern as SimpleRouter: `prepareAddLiquidity*SupportingNativePaymentCalldata` wraps `[addLiquidity…, refundETH]`. Set `msg.value` for the WETH pool leg; unused ETH is refunded.
-
-```typescript
-import {
-  prepareAddLiquidityExactSharesSelfSupportingNativePaymentCalldata,
-  getAddressesOrThrow,
-  ChainId,
-} from "@metric.xyz/metric-omm-sdk-v1";
-
-const { liquidityAdder } = getAddressesOrThrow(ChainId.ETHEREUM);
-
-const data = prepareAddLiquidityExactSharesSelfSupportingNativePaymentCalldata({
-  pool,
-  salt,
-  deltas,
-  maxAmountToken0,
-  maxAmountToken1,
-});
-
-await walletClient.sendTransaction({
-  to: liquidityAdder,
-  data,
-  value: ethAmount,
-  account,
-});
-```
-
-Weighted adds: `prepareAddLiquidityWeightedSelfSupportingNativePaymentCalldata` / `prepareAddLiquidityWeightedWithOwnerSupportingNativePaymentCalldata`.
-
-## Extensions
-
-Pools support up to seven **extensions** (periphery contracts) configured at creation via `extensions`, `extensionOrders`, and `extensionInitData`. Swap and liquidity encoders forward optional **`extensionData`** (defaults to `0x`).
-
-See extension admin encoders (`encodeSetAllowedToDepositCalldata`, `encodeSetAllowedToSwapCalldata`, …) and [HOW_TO.md](./HOW_TO.md) for pool-creation examples.
-
-### Oracle stop-loss status
-
-For pools with **OracleValueStopLossExtension**, check whether any non-empty bin is currently halt-breached and when decay may clear it:
-
-```typescript
-import {
-  getAddressesOrThrow,
-  ChainId,
-  getOracleStopLossAnyBinStatus,
-} from "@metric.xyz/metric-omm-sdk-v1";
-
-const addresses = getAddressesOrThrow(ChainId.ETHEREUM);
-
-// bid/ask must match the pool oracle at this block (e.g. from the pool price provider).
-const status = await getOracleStopLossAnyBinStatus({
-  publicClient,
-  extension: addresses.oracleValueStopLossExtension,
-  dataProvider: addresses.dataProvider,
-  pool: poolAddress,
-  bidPriceX64,
-  askPriceX64,
-});
-
-status.isAnyBinStopLossBreached; // true if any evaluated bin blocks at least one direction
-status.breachedBins; // per-bin metrics, thresholds, blocksZeroForOne / blocksOneForZero
-status.secondsUntilZeroForOneResumes; // max decay seconds for token0 breaches; null if never via decay
-status.secondsUntilOneForZeroResumes;
-```
-
-`isAnyBinStopLossBreached` means at least one bin in the pool range is breached — not that every swap is halted. On-chain stop-loss only checks bins on the swap path; use per-bin direction flags (or a quote/simulate) for a specific trade. Offline: `evaluateOracleStopLoss` with balances and watermarks you already have.
-
-## Oracle registration
-
-For providers-oracle price feeds, register pools before attributed reads:
-
-```typescript
-import { getPoolOracleStatus, registerPool } from "@metric.xyz/metric-omm-sdk-v1";
-
-const status = await getPoolOracleStatus(publicClient, oracleAddress, feedId, poolAddress);
-await registerPool({ publicClient, walletClient, oracleAddress, feedId, pool: poolAddress, factory, account });
-```
-
-## Pool reads
-
-```typescript
-import { getPoolImmutables, getPoolState, getSlot0, getAddressesOrThrow, ChainId } from "@metric.xyz/metric-omm-sdk-v1";
-
-const addresses = getAddressesOrThrow(ChainId.ETHEREUM);
-const imm = await getPoolImmutables(publicClient, addresses.factory, poolAddress);
-const state = await getPoolState(publicClient, addresses.dataProvider, poolAddress);
-const slot0 = await getSlot0(publicClient, addresses.dataProvider, poolAddress);
-```
+| ImmutableAppPoolHelper (not on Elysium, X Layer) | `0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` |
+| AnchoredProviderFactory (not on Elysium) | `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A` |
+
+The wrapped native token (`addresses.wrappedNative`) differs per chain:
+
+| Chain | Wrapped native |
+| ----- | -------------- |
+| Ethereum | WETH `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` |
+| Base, MegaETH | WETH `0x4200000000000000000000000000000000000006` |
+| Arbitrum | WETH `0x82aF49447D8a07e3bd95BD0d56f35241523fBab1` |
+| Avalanche | WAVAX `0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7` |
+| BNB | WBNB `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c` |
+| Polygon | WMATIC `0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270` |
+| Robinhood | WETH `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` |
+| HyperEVM | WHYPE `0x5555555555555555555555555555555555555555` |
+| Monad | WMON `0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A` |
+| Elysium | WHYPE `0xbA876237B0F021A6c6D852d6c26E107997cC5E81` |
+| X Layer | WOKB `0xe538905cf8410324e03A5A23C1c177a474D59b2b` |
+
+Pool state reads (slot0, bins, positions, price provider) go through the data provider: pass
+`addresses.dataProvider` wherever a helper asks for `dataProviderAddress`.
+
+## Pools priced at trade time
+
+Some pools get their oracle price inside the swap transaction itself (for example, several
+WETH/USDC pools on Ethereum). Between trades there is no price on-chain, so every simulation
+reverts: `quoteLive*`, the `buildExact*Params` swap builders (they quote live), `getQuote` on the
+pool's price provider, and any `eth_call` of a swap. This is expected, not an integration error.
+Get prices and quotes for these pools from the Metric API.
 
 ## ABIs
 
+Import ABIs from the `/abis` subpath. `MetricOmmPoolFactoryAbi`, `ImmutableAppPoolHelperAbi` and
+`PriceProviderAbi` are there too.
+
+<!-- snippet: examples/imports.ts#abis -->
 ```typescript
 import {
   MetricOmmPoolAbi,
@@ -363,34 +157,27 @@ import {
   OracleProviderAbi,
 } from "@metric.xyz/metric-omm-sdk-v1/abis";
 ```
+<!-- /snippet -->
 
-Regenerate from pinned contracts:
+## Contributing
 
-```bash
-npm run setup:contracts    # init submodules, hardhat build, sync ABIs
-```
-
-## Development
+Built against metric-periphery `ac20306598840275ea7277527196a888e46dbab9` (Metric Core
+`d4d0e2a3a7d690fdfed9829239e5ec3d8c4c9575`).
 
 ```bash
 npm ci
-npm run setup:contracts    # refresh ABIs from pinned git deps (maintainers)
-npm test                   # Hardhat tests (needs matching @metric/* in node_modules)
+npm run setup:contracts    # init contract submodules and sync ABIs from the pins
+npm test                   # Hardhat tests
+npm run verify             # lint, format, typecheck, docs:check, test; run before publishing
 ```
 
-```bash
-npm run build              # tsc only (default prepare)
-npm run typecheck
-npm run lint
-npm run format:check
-npm run verify             # lint, format, typecheck, test — publish gate
-```
+Code blocks in this README and HOW_TO.md are generated: edit the `// #region docs` blocks in
+`examples/*.ts` (`test/examples.test.ts` runs them; the setup, import and standalone-unwrap
+examples are only typechecked), then run `npm run docs:sync`.
+`npm run docs:check` fails when a doc is out of date.
 
-Contract pins match `versions.env` in the sibling `metric-deploy` checkout. Refresh with `npm run sync:versions:env`.
-
-## Publishing
-
-`prepublishOnly` runs `verify` first.
+Contract pins match `versions.env` in the sibling `metric-deploy` checkout; refresh them with
+`npm run sync:versions:env`. To publish (`prepublishOnly` runs `verify` first):
 
 ```bash
 npm publish --access public

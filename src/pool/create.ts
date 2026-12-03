@@ -8,6 +8,7 @@ import { IMMUTABLE_APP_POOL_HELPER_ABI, POOL_FACTORY_ABI } from "../constants.js
 import { createUniformBins } from "../utils/binData.js";
 import { toPriceE18 } from "../utils/liquidityMath.js";
 import { EMPTY_EXTENSION_ORDERS, type ExtensionOrders } from "../extensions/types.js";
+import { getSimulationAccount } from "../utils/simulationAccount.js";
 
 export type { ExtensionOrders };
 
@@ -155,7 +156,7 @@ export interface CreatePoolFactoryParams {
   /** Admin notional fee in E8 units. */
   adminNotionalFeeE8: number;
   adminFeeDestination: Address;
-  /** Distance from oracle price to bin anchor, in pool E6 units. */
+  /** Distance from oracle price to bin anchor, in percent (converted to E6 on encode). */
   curBinDistFromProvidedPricePercent: number;
   /**
    * Bid/ask/reference asymmetry slack in X8. Must be positive — `0` demands exact bid/ask/ref
@@ -260,7 +261,7 @@ export async function createPool(
     abi: POOL_FACTORY_ABI,
     functionName: "createPool",
     args,
-    account,
+    account: getSimulationAccount(walletClient, account),
   });
 
   const hash = await walletClient.writeContract(request);
@@ -301,7 +302,7 @@ export async function createPoolViaImmutableAppPoolHelper(
     abi: IMMUTABLE_APP_POOL_HELPER_ABI,
     functionName: "createPool",
     args: buildImmutableAppPoolHelperCreatePoolArgs(params, bidAskRefAsymmetryX8Override),
-    account,
+    account: getSimulationAccount(walletClient, account),
   });
 
   const hash = await walletClient.writeContract(request);

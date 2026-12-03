@@ -13,8 +13,9 @@
  * - `*WithOwnerCalldata` — credits liquidity to **`owner`** (e.g. router, vault, or relayer paying on behalf of a user).
  *   The caller still supplies tokens and must approve the LiquidityAdder; only the position owner differs.
  *
- * **Remove liquidity:** `buildModifyLiquidityArgsForRemoval` → `buildRemoveLiquidityPoolDelta`
- * → `encodeRemoveLiquidityCalldata` — call the **pool** directly (no adder approval).
+ * **Remove liquidity:** `buildModifyLiquidityArgsForPercentageRemoval` / `ForRemoval` →
+ * `removalPlanToPoolLiquidityDelta` (or `buildRemoveLiquidityPoolDelta`) → `encodeRemoveLiquidityCalldata`.
+ * Sent to the **pool** by the position owner; no approval needed.
  *
  * Position identity is `(owner, salt)`; use the same `salt` for adds and removes.
  */

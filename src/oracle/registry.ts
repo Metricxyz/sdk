@@ -7,6 +7,7 @@
  */
 import type { Address, Hex, PublicClient, TransactionReceipt, WalletClient } from "viem";
 import { ORACLE_PROVIDER_ABI } from "../constants.js";
+import { getSimulationAccount } from "../utils/simulationAccount.js";
 
 /** Combined registration/blacklist status of a pool for a feed on a given oracle. */
 export interface PoolOracleStatus {
@@ -136,7 +137,7 @@ export async function registerPool(params: RegisterPoolParams): Promise<Register
     functionName: "register",
     args: [feedId, pool, factory],
     value,
-    account,
+    account: getSimulationAccount(walletClient, account),
   });
 
   const hash = await walletClient.writeContract(request);

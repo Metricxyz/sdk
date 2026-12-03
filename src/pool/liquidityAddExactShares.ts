@@ -44,7 +44,7 @@ export interface BuildModifyLiquidityArgsForAdditionParams extends BuildModifyLi
   bins: LiquidityBinValueInput[];
   /** Human price token1/token0; omit when `currentPriceX64` is set. */
   currentPrice?: number;
-  /** Q64.64 price from slot0; preferred over `currentPrice`. */
+  /** Q64.64 token1/token0 price, e.g. the reference price from `getQuote`; preferred over `currentPrice`. */
   currentPriceX64?: bigint;
   /** Position salt; default `0n`. Reuse across adds to the same position. */
   salt?: bigint;
@@ -375,12 +375,16 @@ export async function buildModifyLiquidityArgsForAddition({
  *
  * @example
  * ```ts
- * const add = await buildAddLiquidityExactSharesParamsFromBinTargets({
+ * const { poolLiquidityDelta, ...caps } = await buildAddLiquidityExactSharesParamsFromBinTargets({
  *   publicClient, factoryAddress, dataProviderAddress, poolAddress,
  *   bins: [{ bin: 0, targetValueInToken: parseUnits("100", 6), targetValueInToken0: false }],
- *   currentPriceX64: slot0.priceX64,
+ *   currentPrice: 3000,
  * });
- * const data = encodeAddLiquidityExactSharesSelfCalldata({ pool: poolAddress, ...add });
+ * const data = encodeAddLiquidityExactSharesSelfCalldata({
+ *   pool: poolAddress,
+ *   deltas: poolLiquidityDelta,
+ *   ...caps,
+ * });
  * ```
  */
 export async function buildAddLiquidityExactSharesParamsFromBinTargets(
