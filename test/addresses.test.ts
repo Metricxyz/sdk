@@ -76,15 +76,19 @@ describe("v1 addresses", () => {
     );
   });
 
-  it("chains with APP contracts use the current pair and key the previous one as legacy version 1", () => {
+  it("chains with APP contracts use the current pair and key earlier ones as legacy versions", () => {
     for (const chainId of getSupportedChainIds().filter((id) => id !== ChainId.ELYSIUM)) {
       const addresses = ADDRESSES[chainId];
-      assert.equal(addresses.immutableAppPoolHelper, "0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251");
-      assert.equal(addresses.anchoredProviderFactory, "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22");
+      assert.equal(addresses.immutableAppPoolHelper, "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37");
+      assert.equal(addresses.anchoredProviderFactory, "0x68c719EfA61e067330cCBBA648BD1310E79e4399");
       assert.deepEqual(addresses.legacyAppVersions, {
         1: {
           immutableAppPoolHelper: "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
           anchoredProviderFactory: "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
+        },
+        2: {
+          immutableAppPoolHelper: "0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251",
+          anchoredProviderFactory: "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
         },
       });
     }
@@ -102,7 +106,14 @@ describe("v1 addresses", () => {
     assert.equal(
       getImmutableAppPoolHelperForFactory(
         ChainId.BASE,
-        "0xa18ac3d0e2622c9d53c08967de04bdb232480f22",
+        "0x68c719efa61e067330ccbba648bd1310e79e4399",
+      ),
+      "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37",
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.BASE,
+        "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
       ),
       "0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251",
     );
@@ -116,7 +127,7 @@ describe("v1 addresses", () => {
     assert.equal(
       getImmutableAppPoolHelperForFactory(
         ChainId.ELYSIUM,
-        "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
+        "0x68c719EfA61e067330cCBBA648BD1310E79e4399",
       ),
       undefined,
     );
@@ -128,7 +139,7 @@ describe("v1 addresses", () => {
       undefined,
     );
     assert.equal(
-      getImmutableAppPoolHelperForFactory(1234, "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22"),
+      getImmutableAppPoolHelperForFactory(1234, "0x68c719EfA61e067330cCBBA648BD1310E79e4399"),
       undefined,
     );
   });

@@ -94,6 +94,10 @@ const LEGACY_APP_VERSIONS = {
     immutableAppPoolHelper: "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
     anchoredProviderFactory: "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
   },
+  2: {
+    immutableAppPoolHelper: "0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251",
+    anchoredProviderFactory: "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
+  },
 } as const satisfies Record<number, LegacyAppVersion>;
 
 /** Shared deterministic protocol deployment (CREATE2 and CREATE3). */
@@ -105,8 +109,8 @@ const PROTOCOL_ADDRESSES = {
   simpleRouter: "0x02201E6f13c41506c7Bb635d7543F98826229aB7",
   externalSwapExecutor: "0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2",
   quoter: "0x3B9ea79f482094323d06064E637a7F4528560fcb",
-  immutableAppPoolHelper: "0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251",
-  anchoredProviderFactory: "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
+  immutableAppPoolHelper: "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37",
+  anchoredProviderFactory: "0x68c719EfA61e067330cCBBA648BD1310E79e4399",
   legacyAppVersions: LEGACY_APP_VERSIONS,
   extensions: {
     depositAllowlistExtension: "0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D",

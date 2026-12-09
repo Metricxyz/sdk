@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`ChainAddresses.anchoredProviderFactory`** — now the new AnchoredProviderFactory `0xa18ac3d0E2622C9d53C08967DE04bDb232480f22` on every chain except Elysium (still `null`).
-- **`ChainAddresses.immutableAppPoolHelper`** — now `0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251`, bound to the new factory, on every chain except Elysium (still `null`). This includes X Layer, where it was `null`. It only accepts providers from the new factory.
+- **`ChainAddresses.anchoredProviderFactory`** — now the new AnchoredProviderFactory `0x68c719EfA61e067330cCBBA648BD1310E79e4399` on every chain except Elysium (still `null`).
+- **`ChainAddresses.immutableAppPoolHelper`** — now `0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37`, bound to the new factory, on every chain except Elysium (still `null`). This includes X Layer, where it was `null`. It only accepts providers from the new factory.
 
 ### Added
 
-- **`ChainAddresses.legacyAppVersions`** — earlier APP pairs keyed by version (`LegacyAppVersion`: `immutableAppPoolHelper`, `anchoredProviderFactory`). Version 1 is the previous pair (`0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` / `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A`), which existing pools keep using; `{}` on Elysium.
+- **`ChainAddresses.legacyAppVersions`** — earlier APP pairs keyed by version (`LegacyAppVersion`: `immutableAppPoolHelper`, `anchoredProviderFactory`). Version 1 (`0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` / `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A`) and version 2 (`0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251` / `0xa18ac3d0E2622C9d53C08967DE04bDb232480f22`) keep earlier pairs used by existing pools; `{}` on Elysium.
 - **`getImmutableAppPoolHelperForFactory(chainId, anchoredProviderFactory)`** — returns the helper that accepts that factory's providers, current or legacy; `undefined` when the factory is not bundled for the chain.
 
 ## [0.7.5] - 2026-12-03
