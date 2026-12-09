@@ -9,12 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Redeployed periphery contracts** (from `metric-periphery` `1d129aea5fda9d1dc9746ec6608f3813be84751d`, all 12 chains) — `simpleRouter` (`0xA4bEC5D6641CcC1f22dA7FC1fFCaAD9691a7c633`), `liquidityAdder` (`0xC32f6CdDCf07372117d601B1005Dd0D0949Bb5a1`), `dataProvider` (`0x9831026ce8D3C797D629A34D3200195194861116`), `quoter` (`0x3A2fAa92eeC77A0Cc435760A710D7cE13F000D7c`), and `externalSwapExecutor` (`0x712acb2b94fa29B1b6fBA2D1EB9244B0E63bC2f8`).
 - **`ChainAddresses.anchoredProviderFactory`** — now the new AnchoredProviderFactory `0x68c719EfA61e067330cCBBA648BD1310E79e4399` on every chain except Elysium (still `null`).
 - **`ChainAddresses.immutableAppPoolHelper`** — now `0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37`, bound to the new factory, on every chain except Elysium (still `null`). This includes X Layer, where it was `null`. It only accepts providers from the new factory.
 
 ### Added
 
-- **`ChainAddresses.legacyAppVersions`** — earlier APP pairs keyed by version (`LegacyAppVersion`: `immutableAppPoolHelper`, `anchoredProviderFactory`). Version 1 (`0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` / `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A`) and version 2 (`0x35992C0B0fff645b5EF4Ce4c24AD1f323A873251` / `0xa18ac3d0E2622C9d53C08967DE04bDb232480f22`) keep earlier pairs used by existing pools; `{}` on Elysium.
+- **ERC-4626 payment encoders & `PAYER_BALANCE`** — `encodePullCalldata`, `encodeWrapETHCalldata`, `encodeWrapERC4626Calldata`, `encodeUnwrapERC4626Calldata`, `encodeExact{Input,Output}{Single,}ThisPayerCalldata`, and `encodeAddLiquidity{ExactShares,Weighted}{Self,WithOwner}ThisPayerCalldata`, plus `PAYER_BALANCE` (`type(uint128).max`).
+- **Composable swap & liquidity-add settlement builders** — `prepareExact{Input,Output}{Single,}SwapCalldata` (with optional external-swap `fallback`) and `prepareAddLiquidity{ExactShares,Weighted}Calldata` supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per side/leg (including `sharesPullAmount` and `(native, erc4626Asset)` via `wrapETH`).
+- **`ChainAddresses.legacyAppVersions`** — earlier APP pairs keyed by version (`LegacyAppVersion`: `immutableAppPoolHelper`, `anchoredProviderFactory`). Version 1 is the previous pair (`0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` / `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A`), which existing pools keep using; `{}` on Elysium.
 - **`getImmutableAppPoolHelperForFactory(chainId, anchoredProviderFactory)`** — returns the helper that accepts that factory's providers, current or legacy; `undefined` when the factory is not bundled for the chain.
 
 ## [0.7.5] - 2026-12-03
