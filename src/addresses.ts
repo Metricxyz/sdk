@@ -2,7 +2,8 @@
  * MetricAMM SDK — v1 deployed addresses.
  *
  * All configured chains share the same protocol deployment addresses (CREATE2/CREATE3);
- * APP contracts (immutableAppPoolHelper, anchoredProviderFactory) are null where not deployed.
+ * APP contracts (immutableAppPoolHelper, anchoredProviderFactory) are the current pair, null where not usable;
+ * earlier pairs stay in legacyAppVersions, keyed by version, since existing pools keep using their version's helper.
  * Pool state reads (slot0, bins, position shares) and
  * depth/quote views use dataProvider (MetricOmmPoolDataProvider — the single
  * deployed lens per factory).
@@ -46,6 +47,12 @@ export type DeployedChainId =
 
 // ============ Contract Address Types ============
 
+/** An earlier ImmutableAppPoolHelper and the AnchoredProviderFactory whose providers it accepts. */
+export interface LegacyAppVersion {
+  immutableAppPoolHelper: Address;
+  anchoredProviderFactory: Address;
+}
+
 export interface ChainAddresses {
   /** MetricOmmPoolFactory */
   factory: Address;
@@ -65,6 +72,8 @@ export interface ChainAddresses {
   immutableAppPoolHelper: Address | null;
   /** AnchoredProviderFactory (APP factory; deploys the price providers ImmutableAppPoolHelper accepts); null where not deployed. */
   anchoredProviderFactory: Address | null;
+  /** Earlier APP pairs keyed by version (1 = first pair); each helper only accepts providers from its own factory. Empty where none is usable. */
+  legacyAppVersions: Readonly<Record<number, LegacyAppVersion>>;
   /** Wrapped native token for this chain. */
   wrappedNative: Address;
 
@@ -79,6 +88,14 @@ export interface ChainAddresses {
 
 // ============ Deployed addresses ============
 
+/** APP pairs replaced on every chain that has APP contracts, keyed by version (1 = first pair). */
+const LEGACY_APP_VERSIONS = {
+  1: {
+    immutableAppPoolHelper: "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
+    anchoredProviderFactory: "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
+  },
+} as const satisfies Record<number, LegacyAppVersion>;
+
 /** Shared deterministic protocol deployment (CREATE2 and CREATE3). */
 const PROTOCOL_ADDRESSES = {
   factory: "0x2a53833cc95548cf52c7b159110e22D3a9018f32",
@@ -88,8 +105,9 @@ const PROTOCOL_ADDRESSES = {
   simpleRouter: "0x02201E6f13c41506c7Bb635d7543F98826229aB7",
   externalSwapExecutor: "0x578C80DeC5D4Aa1F2879985e6e8d91Fc268e4AC2",
   quoter: "0x3B9ea79f482094323d06064E637a7F4528560fcb",
-  immutableAppPoolHelper: "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
-  anchoredProviderFactory: "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
+  immutableAppPoolHelper: "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37",
+  anchoredProviderFactory: "0x68c719EfA61e067330cCBBA648BD1310E79e4399",
+  legacyAppVersions: LEGACY_APP_VERSIONS,
   extensions: {
     depositAllowlistExtension: "0x65FBa4Ee8f50772aB384f19e5520DdA420B1B47D",
     swapAllowlistExtension: "0x4Ca8d78873f0a66445CC05f9A1E705f1a58A6582",
@@ -144,11 +162,11 @@ export const ADDRESSES: Record<DeployedChainId, ChainAddresses> = {
     ...PROTOCOL_ADDRESSES,
     immutableAppPoolHelper: null,
     anchoredProviderFactory: null,
+    legacyAppVersions: {},
     wrappedNative: "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
   },
   [ChainId.XLAYER]: {
     ...PROTOCOL_ADDRESSES,
-    immutableAppPoolHelper: null,
     wrappedNative: "0xe538905cf8410324e03A5A23C1c177a474D59b2b",
   },
 } as const;
@@ -188,6 +206,30 @@ export function isChainSupported(chainId: number): chainId is DeployedChainId {
 
 export function getSupportedChainIds(): DeployedChainId[] {
   return [...DEPLOYED_CHAIN_IDS];
+}
+
+/**
+ * Returns the ImmutableAppPoolHelper that accepts providers from anchoredProviderFactory on chainId, current or
+ * legacy; undefined when the factory is not bundled for that chain.
+ */
+export function getImmutableAppPoolHelperForFactory(
+  chainId: number,
+  anchoredProviderFactory: Address,
+): Address | undefined {
+  const addresses = getAddresses(chainId);
+  if (!addresses) return undefined;
+  const wanted = anchoredProviderFactory.toLowerCase();
+  const pairs = [
+    {
+      immutableAppPoolHelper: addresses.immutableAppPoolHelper,
+      anchoredProviderFactory: addresses.anchoredProviderFactory,
+    },
+    ...Object.values(addresses.legacyAppVersions),
+  ];
+  const pair = pairs.find(
+    (candidate) => candidate.anchoredProviderFactory?.toLowerCase() === wanted,
+  );
+  return pair?.immutableAppPoolHelper ?? undefined;
 }
 
 export function isChainDeployed(chainId: number): boolean {
