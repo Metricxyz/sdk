@@ -5,6 +5,7 @@ import {
   ChainId,
   getAddresses,
   getAddressesOrThrow,
+  getImmutableAppPoolHelperForFactory,
   getSupportedChainIds,
   isChainDeployed,
   isChainSupported,
@@ -75,18 +76,75 @@ describe("v1 addresses", () => {
     );
   });
 
-  it("Elysium has no APP contracts deployed", () => {
+  it("chains with APP contracts use the current pair and key earlier ones as legacy versions", () => {
+    for (const chainId of getSupportedChainIds().filter((id) => id !== ChainId.ELYSIUM)) {
+      const addresses = ADDRESSES[chainId];
+      assert.equal(addresses.immutableAppPoolHelper, "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37");
+      assert.equal(addresses.anchoredProviderFactory, "0x68c719EfA61e067330cCBBA648BD1310E79e4399");
+      assert.deepEqual(addresses.legacyAppVersions, {
+        1: {
+          immutableAppPoolHelper: "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
+          anchoredProviderFactory: "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
+        },
+      });
+    }
+  });
+
+  it("Elysium has no usable APP contracts", () => {
     const elysium = ADDRESSES[ChainId.ELYSIUM];
     assert.equal(elysium.immutableAppPoolHelper, null);
     assert.equal(elysium.anchoredProviderFactory, null);
+    assert.deepEqual(elysium.legacyAppVersions, {});
     assert.equal(elysium.wrappedNative, "0xbA876237B0F021A6c6D852d6c26E107997cC5E81");
   });
 
-  it("X Layer has AnchoredProviderFactory but no ImmutableAppPoolHelper", () => {
-    const xLayer = ADDRESSES[ChainId.XLAYER];
-    assert.equal(xLayer.immutableAppPoolHelper, null);
-    assert.equal(xLayer.anchoredProviderFactory, "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A");
-    assert.equal(xLayer.wrappedNative, "0xe538905cf8410324e03A5A23C1c177a474D59b2b");
+  it("getImmutableAppPoolHelperForFactory finds the helper of the current and legacy factories", () => {
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.BASE,
+        "0x68c719efa61e067330ccbba648bd1310e79e4399",
+      ),
+      "0xe546fFb5D6F50A5a2Cc4AF8820110405384eaB37",
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.BASE,
+        "0xa18ac3d0E2622C9d53C08967DE04bDb232480f22",
+      ),
+      undefined,
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.BASE,
+        "0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A",
+      ),
+      "0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB",
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.ELYSIUM,
+        "0x68c719EfA61e067330cCBBA648BD1310E79e4399",
+      ),
+      undefined,
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(
+        ChainId.BASE,
+        "0x0000000000000000000000000000000000000001",
+      ),
+      undefined,
+    );
+    assert.equal(
+      getImmutableAppPoolHelperForFactory(1234, "0x68c719EfA61e067330cCBBA648BD1310E79e4399"),
+      undefined,
+    );
+  });
+
+  it("X Layer uses WOKB", () => {
+    assert.equal(
+      ADDRESSES[ChainId.XLAYER].wrappedNative,
+      "0xe538905cf8410324e03A5A23C1c177a474D59b2b",
+    );
   });
 
   it("getAddressesOrThrow returns bundled deployment for configured chains", () => {
