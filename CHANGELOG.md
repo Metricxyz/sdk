@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.8.0] - 2026-12-09
+## [0.8.0] - 2026-12-10
 
 ### Changed
 
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`MetricOmmPoolLiquidityZap` support** — `MetricOmmPoolLiquidityZapAbi`, `ChainAddresses.liquidityZap` (`null` until deployed), `MAX_ZAP_WEIGHT_SUM`, `buildZapWeights`, `buildZapInParams`, `encodeZapInCalldata`, `encodeZapInThisPayerCalldata`, `encodeEstimateZapSwapCalldata`, `prepareZapInSupportingNativePaymentCalldata`, composable `prepareZapInCalldata` (supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per leg), `resolveLiquidityZapAddress`, `estimateZapSwap`, and `simulateZapIn`.
 - **ERC-4626 payment encoders & `PAYER_BALANCE`** — `encodePullCalldata`, `encodeWrapETHCalldata`, `encodeWrapERC4626Calldata`, `encodeUnwrapERC4626Calldata`, `encodeExact{Input,Output}{Single,}ThisPayerCalldata`, and `encodeAddLiquidity{ExactShares,Weighted}{Self,WithOwner}ThisPayerCalldata`, plus `PAYER_BALANCE` (`type(uint128).max`).
 - **Composable swap & liquidity-add settlement builders** — `prepareExact{Input,Output}{Single,}SwapCalldata` (with optional external-swap `fallback`) and `prepareAddLiquidity{ExactShares,Weighted}Calldata` supporting `"direct"`, `"native"`, `"erc4626Asset"`, and `"nativeErc4626Asset"` per side/leg (including `sharesPullAmount` and `(native, erc4626Asset)` via `wrapETH`).
 - **`ChainAddresses.legacyAppVersions`** — earlier APP pairs keyed by version (`LegacyAppVersion`: `immutableAppPoolHelper`, `anchoredProviderFactory`). Version 1 is the previous pair (`0xD993832465F58306EDa8F35D2d10A2B4bCF0C7FB` / `0xb0eAE19259500Ac4Ca59b9a5cb8cDB2Da8076F0A`), which existing pools keep using; `{}` on Elysium.
