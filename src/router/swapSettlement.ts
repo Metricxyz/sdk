@@ -1,0 +1,717 @@
+import { isAddressEqual, type Address, type Hex } from "viem";
+import { getAddressesOrThrow } from "../addresses.js";
+import { PAYER_BALANCE } from "../constants.js";
+import {
+  encodeMulticallCalldata,
+  encodePullCalldata,
+  encodeRefundETHCalldata,
+  encodeSweepTokenCalldata,
+  encodeUnwrapERC4626Calldata,
+  encodeUnwrapWETH9Calldata,
+  encodeWrapERC4626Calldata,
+} from "../peripheryPayments/index.js";
+import { encodeExternalSwapCalldata } from "./externalSwap.js";
+import { toExternalSwapParams } from "./paramTransforms.js";
+import { encodeSequenceCalldata } from "./sequence.js";
+import {
+  encodeExactInputCalldata,
+  encodeExactInputSingleCalldata,
+  encodeExactInputSingleThisPayerCalldata,
+  encodeExactInputThisPayerCalldata,
+  encodeExactOutputCalldata,
+  encodeExactOutputSingleCalldata,
+  encodeExactOutputSingleThisPayerCalldata,
+  encodeExactOutputThisPayerCalldata,
+} from "./swap.js";
+import {
+  OnStepFailure,
+  OnStepSuccess,
+  type ExactInputParams,
+  type ExactInputSingleParams,
+  type ExactOutputParams,
+  type ExactOutputSingleParams,
+  type ExternalSwapFallback,
+  type ExternalSwapParams,
+} from "./types.js";
+import { assertWrappedNativeToken } from "./wrappedNative.js";
+
+/**
+ * How the caller supplies the swap input relative to the pool's `tokenIn`:
+ * - `direct`: pool's `tokenIn` as-is (plain ERC-20 or already-held ERC-4626 vault shares).
+ * - `native`: native ETH sent via `msg.value` (wrapped to WETH by the router; unused ETH refunded).
+ * - `erc4626Asset`: ERC-4626 underlying `asset` pulled from caller and wrapped into `tokenIn` vault shares.
+ * - `nativeErc4626Asset`: native ETH (plus optional WETH pull) wrapped into a WETH-backed ERC-4626 vault.
+ */
+export type SwapInputSettlement =
+  | { kind: "direct" }
+  | { kind: "native" }
+  | {
+      kind: "erc4626Asset";
+      /** Underlying ERC-20 (`vault.asset()`) pulled from the caller and wrapped into vault shares. */
+      asset: Address;
+      /** Exact-in underlying amount to pull & wrap, or exact-out maximum underlying amount. */
+      amount: bigint;
+      /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
+      sharesPullAmount?: bigint;
+    }
+  | {
+      kind: "nativeErc4626Asset";
+      /** Optional additional WETH pulled from caller alongside `msg.value` before wrapping into the vault. */
+      wethPullAmount?: bigint;
+      /** WETH address (optional when `chainId` or `wrappedNative` is provided). */
+      asset?: Address;
+      /** Optional existing vault shares (`poolTokenIn`) pulled from the caller and combined with newly wrapped shares. */
+      sharesPullAmount?: bigint;
+    };
+
+/**
+ * How the swap output is delivered relative to the pool's `tokenOut`:
+ * - `direct`: pool's `tokenOut` as-is (plain ERC-20 or ERC-4626 vault shares).
+ * - `native`: unwrap WETH to native ETH and send to `params.recipient`.
+ * - `erc4626Asset`: redeem `tokenOut` vault shares into underlying `asset` for `params.recipient`.
+ * - `nativeErc4626Asset`: redeem WETH-backed vault shares into WETH and unwrap to native ETH.
+ */
+export type SwapOutputSettlement =
+  | { kind: "direct" }
+  | {
+      kind: "native";
+      /** Minimum WETH/ETH output; defaults to `params.amountOutMinimum` (exact-in) or `params.amountOut` (exact-out). */
+      amountOutMinimum?: bigint;
+    }
+  | {
+      kind: "erc4626Asset";
+      /** Underlying ERC-20 (`vault.asset()`). Required when `amountOutMinimum > 0n` or for underlying external fallback. */
+      asset?: Address;
+      /**
+       * Minimum underlying asset output enforced via `unwrapERC4626(vault, router)` + `sweepToken`.
+       * Pass `0n` explicitly to opt out of an asset-level minimum (only vault share count is checked).
+       */
+      amountOutMinimum: bigint;
+    }
+  | {
+      kind: "nativeErc4626Asset";
+      /** Optional vault underlying asset (`vault.asset()`); validated against wrapped native when `chainId` or `wrappedNative` is available. */
+      asset?: Address;
+      /**
+       * Minimum ETH output enforced via `unwrapERC4626(vault, router)` + `unwrapWETH9`.
+       * Pass `0n` explicitly to opt out; a positive value also causes a non-WETH vault to revert on-chain.
+       */
+      amountOutMinimum: bigint;
+    };
+
+/** External-swap fallback configuration for settlement-aware swap builders. */
+export interface SwapSettlementFallback extends ExternalSwapFallback {
+  /** Override `tokenIn` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false). */
+  tokenIn?: Address;
+  /** Override `tokenOut` for the external aggregator (defaults to user-facing underlying token when `tradesVaultShares` is false). */
+  tokenOut?: Address;
+  /** Override `amountInMaximum` for the external aggregator. */
+  amountInMaximum?: bigint;
+  /** Override `amountOutMinimum` for the external aggregator. */
+  amountOutMinimum?: bigint;
+  /**
+   * Set `true` if the external aggregator trades the ERC-4626 vault shares instead of the underlying asset.
+   * Defaults to `false` (external aggregator trades the user's underlying asset directly).
+   * Note: with `tradesVaultShares: true`, `externalSwap` spends the literal `amountInMaximum` (not
+   * `PAYER_BALANCE`); pass an explicit `fallback.amountInMaximum` bounded by the minted shares when
+   * wrapping underlying assets that may round down on deposit/transfer.
+   */
+  tradesVaultShares?: boolean;
+}
+
+export interface PrepareSwapSettlementBase<TParams> {
+  params: TParams;
+  /** SimpleRouter address; required whenever wrapping/unwrapping or using native/ERC-4626 output. */
+  simpleRouter?: Address;
+  /** Input settlement mode (defaults to `{ kind: "direct" }`). */
+  input?: SwapInputSettlement;
+  /** Output settlement mode (defaults to `{ kind: "direct" }`). */
+  output?: SwapOutputSettlement;
+  /** Recipient of leftover ERC-4626 input on exact-output swaps (defaults to `params.recipient`). */
+  refundRecipient?: Address;
+  /** Optional chain ID to validate/resolve wrapped native token (pass `null` to skip validation). */
+  chainId?: number | null;
+  /** Optional explicit wrapped native token address (pass `null` to skip validation). */
+  wrappedNative?: Address | null;
+  /** Optional external-swap fallback executed in a `sequence` if the primary swap reverts. */
+  fallback?: SwapSettlementFallback;
+}
+
+const DIRECT_INPUT: SwapInputSettlement = { kind: "direct" };
+const DIRECT_OUTPUT: SwapOutputSettlement = { kind: "direct" };
+
+function isNativeFamily(kind: SwapInputSettlement["kind"] | SwapOutputSettlement["kind"]): boolean {
+  return kind === "native" || kind === "nativeErc4626Asset";
+}
+
+function isVaultInput(input: SwapInputSettlement): boolean {
+  return input.kind === "erc4626Asset" || input.kind === "nativeErc4626Asset";
+}
+
+function resolveOptionalWrappedNative(
+  chainId: number | null,
+  wrappedNative: Address | null,
+  explicit?: Address,
+): Address | undefined {
+  if (explicit) return explicit;
+  if (wrappedNative !== null) return wrappedNative;
+  if (chainId !== null) return getAddressesOrThrow(chainId).wrappedNative;
+  return undefined;
+}
+
+function requireSimpleRouter(simpleRouter: Address | undefined, reason: string): Address {
+  if (!simpleRouter) {
+    throw new Error(`simpleRouter is required for ${reason}`);
+  }
+  return simpleRouter;
+}
+
+function buildInputPrefixCalls(
+  input: SwapInputSettlement,
+  poolTokenIn: Address,
+  simpleRouter: Address | undefined,
+  chainId: number | null,
+  wrappedNative: Address | null,
+): Hex[] {
+  if (input.kind === "direct") return [];
+  if (input.kind === "native") {
+    assertWrappedNativeToken(poolTokenIn, chainId, wrappedNative, "tokenIn");
+    return [];
+  }
+  if (input.kind === "erc4626Asset") {
+    if (input.amount <= 0n) {
+      throw new Error("erc4626Asset input amount must be positive");
+    }
+    if (input.sharesPullAmount !== undefined && input.sharesPullAmount < 0n) {
+      throw new Error("erc4626Asset sharesPullAmount must be non-negative");
+    }
+    const router = requireSimpleRouter(simpleRouter, "erc4626Asset input settlement");
+    const calls: Hex[] = [
+      encodePullCalldata(input.asset, input.amount),
+      encodeWrapERC4626Calldata(poolTokenIn, router),
+    ];
+    if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
+      calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
+    }
+    return calls;
+  }
+  if (input.sharesPullAmount !== undefined && input.sharesPullAmount < 0n) {
+    throw new Error("nativeErc4626Asset sharesPullAmount must be non-negative");
+  }
+  const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset input settlement");
+  if (input.asset) {
+    const knownWeth = resolveOptionalWrappedNative(chainId, wrappedNative);
+    if (knownWeth && !isAddressEqual(input.asset, knownWeth)) {
+      throw new Error(
+        `nativeErc4626Asset input.asset (${input.asset}) does not match wrapped native token (${knownWeth})`,
+      );
+    }
+  }
+  const calls: Hex[] = [];
+  if (input.wethPullAmount !== undefined && input.wethPullAmount > 0n) {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
+    if (!weth) {
+      throw new Error(
+        "nativeErc4626Asset input with wethPullAmount requires asset, wrappedNative, or chainId",
+      );
+    }
+    calls.push(encodePullCalldata(weth, input.wethPullAmount));
+  }
+  calls.push(encodeWrapERC4626Calldata(poolTokenIn, router));
+  if (input.sharesPullAmount !== undefined && input.sharesPullAmount > 0n) {
+    calls.push(encodePullCalldata(poolTokenIn, input.sharesPullAmount));
+  }
+  return calls;
+}
+
+function buildOutputSuffixCalls(
+  output: SwapOutputSettlement,
+  poolTokenOut: Address,
+  recipient: Address,
+  defaultMinOut: bigint,
+  simpleRouter: Address | undefined,
+  chainId: number | null,
+  wrappedNative: Address | null,
+): Hex[] {
+  if (output.kind === "direct") return [];
+  if (output.kind === "native") {
+    assertWrappedNativeToken(poolTokenOut, chainId, wrappedNative, "tokenOut");
+    requireSimpleRouter(simpleRouter, "native output settlement");
+    return [encodeUnwrapWETH9Calldata(output.amountOutMinimum ?? defaultMinOut, recipient)];
+  }
+  if (output.kind === "erc4626Asset") {
+    const router = requireSimpleRouter(simpleRouter, "erc4626Asset output settlement");
+    if (output.amountOutMinimum < 0n) {
+      throw new Error("erc4626Asset output amountOutMinimum must be non-negative");
+    }
+    if (output.amountOutMinimum > 0n) {
+      if (!output.asset) {
+        throw new Error(
+          "erc4626Asset output with amountOutMinimum > 0 requires asset for sweepToken",
+        );
+      }
+      return [
+        encodeUnwrapERC4626Calldata(poolTokenOut, router),
+        encodeSweepTokenCalldata(output.asset, output.amountOutMinimum, recipient),
+      ];
+    }
+    return [encodeUnwrapERC4626Calldata(poolTokenOut, recipient)];
+  }
+  const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset output settlement");
+  if (output.amountOutMinimum < 0n) {
+    throw new Error("nativeErc4626Asset output amountOutMinimum must be non-negative");
+  }
+  if (output.asset) {
+    const weth = resolveOptionalWrappedNative(chainId, wrappedNative);
+    if (weth && !isAddressEqual(output.asset, weth)) {
+      throw new Error(
+        `nativeErc4626Asset output.asset (${output.asset}) does not match wrapped native token (${weth})`,
+      );
+    }
+  }
+  return [
+    encodeUnwrapERC4626Calldata(poolTokenOut, router),
+    encodeUnwrapWETH9Calldata(output.amountOutMinimum, recipient),
+  ];
+}
+
+function buildInputCleanupCalls(
+  input: SwapInputSettlement,
+  poolTokenIn: Address,
+  isExactOutput: boolean,
+  refundRecipient: Address,
+  simpleRouter: Address | undefined,
+): Hex[] {
+  if (input.kind === "native") {
+    return [encodeRefundETHCalldata()];
+  }
+  if (input.kind === "nativeErc4626Asset") {
+    if (!isExactOutput) {
+      return [encodeRefundETHCalldata()];
+    }
+    const router = requireSimpleRouter(simpleRouter, "nativeErc4626Asset exact-output refund");
+    return [
+      encodeUnwrapERC4626Calldata(poolTokenIn, router),
+      encodeUnwrapWETH9Calldata(0n, refundRecipient),
+      encodeRefundETHCalldata(),
+    ];
+  }
+  if (!isExactOutput) return [];
+  if (input.kind === "erc4626Asset") {
+    return [encodeUnwrapERC4626Calldata(poolTokenIn, refundRecipient)];
+  }
+  return [];
+}
+
+function buildFallbackMulticall(
+  baseExternalParams: ExternalSwapParams,
+  fallback: SwapSettlementFallback,
+  input: SwapInputSettlement,
+  output: SwapOutputSettlement,
+  poolTokenIn: Address,
+  poolTokenOut: Address,
+  recipient: Address,
+  refundRecipient: Address,
+  simpleRouter: Address | undefined,
+  chainId: number | null,
+  wrappedNative: Address | null,
+): Hex {
+  if (fallback.tradesVaultShares) {
+    const useThisPayer = isVaultInput(input);
+    if (useThisPayer && fallback.amountInMaximum === undefined) {
+      throw new Error(
+        "fallback.amountInMaximum is required when tradesVaultShares is true with an ERC-4626 input",
+      );
+    }
+    const swapRecipient =
+      output.kind === "direct"
+        ? recipient
+        : requireSimpleRouter(simpleRouter, "fallback output settlement");
+    const extParams: ExternalSwapParams = {
+      ...baseExternalParams,
+      tokenIn: fallback.tokenIn ?? baseExternalParams.tokenIn,
+      tokenOut: fallback.tokenOut ?? baseExternalParams.tokenOut,
+      amountInMaximum: fallback.amountInMaximum ?? baseExternalParams.amountInMaximum,
+      amountOutMinimum: fallback.amountOutMinimum ?? baseExternalParams.amountOutMinimum,
+      recipient: swapRecipient,
+    };
+    const prefix = buildInputPrefixCalls(input, poolTokenIn, simpleRouter, chainId, wrappedNative);
+    const swapCall = encodeExternalSwapCalldata(
+      fallback.executor,
+      extParams,
+      useThisPayer,
+      input.kind === "native",
+    );
+    const outputSuffix = buildOutputSuffixCalls(
+      output,
+      poolTokenOut,
+      recipient,
+      extParams.amountOutMinimum,
+      simpleRouter,
+      chainId,
+      wrappedNative,
+    );
+    const cleanup = buildInputCleanupCalls(input, poolTokenIn, true, refundRecipient, simpleRouter);
+    return encodeMulticallCalldata([...prefix, swapCall, ...outputSuffix, ...cleanup]);
+  }
+
+  // Default: external aggregator trades the user's underlying assets directly.
+  let tokenIn = fallback.tokenIn ?? baseExternalParams.tokenIn;
+  if (!fallback.tokenIn) {
+    if (input.kind === "erc4626Asset") {
+      tokenIn = input.asset;
+    } else if (input.kind === "nativeErc4626Asset") {
+      const weth = resolveOptionalWrappedNative(chainId, wrappedNative, input.asset);
+      if (!weth) {
+        throw new Error(
+          "fallback with nativeErc4626Asset input requires fallback.tokenIn, input.asset, wrappedNative, or chainId",
+        );
+      }
+      tokenIn = weth;
+    }
+  }
+
+  let tokenOut = fallback.tokenOut ?? baseExternalParams.tokenOut;
+  if (!fallback.tokenOut) {
+    if (output.kind === "erc4626Asset") {
+      if (!output.asset) {
+        throw new Error(
+          "fallback with erc4626Asset output requires output.asset or fallback.tokenOut",
+        );
+      }
+      tokenOut = output.asset;
+    } else if (output.kind === "nativeErc4626Asset") {
+      const weth = resolveOptionalWrappedNative(chainId, wrappedNative);
+      if (!weth) {
+        throw new Error(
+          "fallback with nativeErc4626Asset output requires fallback.tokenOut, wrappedNative, or chainId",
+        );
+      }
+      tokenOut = weth;
+    }
+  }
+
+  // Never silently reuse pool-side vault-share amounts when the fallback token is in different units.
+  let amountInMaximum: bigint;
+  if (fallback.amountInMaximum !== undefined) {
+    amountInMaximum = fallback.amountInMaximum;
+  } else if (
+    input.kind === "erc4626Asset" &&
+    (input.sharesPullAmount === undefined || input.sharesPullAmount === 0n)
+  ) {
+    amountInMaximum = input.amount;
+  } else if (!isAddressEqual(tokenIn, poolTokenIn)) {
+    throw new Error(
+      "fallback.amountInMaximum is required when the fallback input token differs from the pool token (or combines sharesPullAmount)",
+    );
+  } else {
+    amountInMaximum = baseExternalParams.amountInMaximum;
+  }
+
+  let amountOutMinimum: bigint;
+  if (fallback.amountOutMinimum !== undefined) {
+    amountOutMinimum = fallback.amountOutMinimum;
+  } else if (
+    (output.kind === "erc4626Asset" ||
+      output.kind === "nativeErc4626Asset" ||
+      output.kind === "native") &&
+    output.amountOutMinimum !== undefined &&
+    output.amountOutMinimum > 0n
+  ) {
+    amountOutMinimum = output.amountOutMinimum;
+  } else if (!isAddressEqual(tokenOut, poolTokenOut)) {
+    throw new Error(
+      "fallback.amountOutMinimum (or a positive output.amountOutMinimum) is required when the fallback output token differs from the pool token",
+    );
+  } else {
+    amountOutMinimum = baseExternalParams.amountOutMinimum;
+  }
+
+  const nativeIn = isNativeFamily(input.kind);
+  const nativeOut = isNativeFamily(output.kind);
+  const swapRecipient = nativeOut
+    ? requireSimpleRouter(simpleRouter, "fallback native output unwrap")
+    : recipient;
+
+  const extParams: ExternalSwapParams = {
+    ...baseExternalParams,
+    tokenIn,
+    tokenOut,
+    amountInMaximum,
+    amountOutMinimum,
+    recipient: swapRecipient,
+  };
+
+  const calls: Hex[] = [encodeExternalSwapCalldata(fallback.executor, extParams, false, nativeIn)];
+  if (nativeOut) {
+    calls.push(encodeUnwrapWETH9Calldata(amountOutMinimum, recipient));
+  }
+  if (nativeIn) {
+    calls.push(encodeRefundETHCalldata());
+  }
+  return encodeMulticallCalldata(calls);
+}
+
+function prepareSwapWithSettlement(args: {
+  poolTokenIn: Address;
+  poolTokenOut: Address;
+  recipient: Address;
+  defaultMinOut: bigint;
+  isExactOutput: boolean;
+  simpleRouter: Address | undefined;
+  input: SwapInputSettlement;
+  output: SwapOutputSettlement;
+  refundRecipient: Address;
+  chainId: number | null;
+  wrappedNative: Address | null;
+  encodePrimarySwap: (useThisPayer: boolean, swapRecipient: Address) => Hex;
+  fallback?: SwapSettlementFallback;
+  baseExternalParams?: ExternalSwapParams;
+}): Hex {
+  const {
+    poolTokenIn,
+    poolTokenOut,
+    recipient,
+    defaultMinOut,
+    isExactOutput,
+    simpleRouter,
+    input,
+    output,
+    refundRecipient,
+    chainId,
+    wrappedNative,
+    encodePrimarySwap,
+    fallback,
+    baseExternalParams,
+  } = args;
+
+  if (isNativeFamily(input.kind) && isNativeFamily(output.kind)) {
+    throw new Error("Cannot use native ETH settlement for both swap input and output");
+  }
+
+  const useThisPayer = isVaultInput(input);
+  const swapRecipient =
+    output.kind === "direct"
+      ? recipient
+      : requireSimpleRouter(simpleRouter, `${output.kind} output settlement`);
+
+  const prefix = buildInputPrefixCalls(input, poolTokenIn, simpleRouter, chainId, wrappedNative);
+  const coreCall = encodePrimarySwap(useThisPayer, swapRecipient);
+  const outputSuffix = buildOutputSuffixCalls(
+    output,
+    poolTokenOut,
+    recipient,
+    defaultMinOut,
+    simpleRouter,
+    chainId,
+    wrappedNative,
+  );
+  const cleanup = buildInputCleanupCalls(
+    input,
+    poolTokenIn,
+    isExactOutput,
+    refundRecipient,
+    simpleRouter,
+  );
+
+  const calls = [...prefix, coreCall, ...outputSuffix, ...cleanup];
+  if (!fallback) {
+    return calls.length === 1 ? calls[0]! : encodeMulticallCalldata(calls);
+  }
+
+  const primaryMulticall = encodeMulticallCalldata(calls);
+  const fallbackMulticall = buildFallbackMulticall(
+    baseExternalParams!,
+    fallback,
+    input,
+    output,
+    poolTokenIn,
+    poolTokenOut,
+    recipient,
+    refundRecipient,
+    simpleRouter,
+    chainId,
+    wrappedNative,
+  );
+
+  return encodeSequenceCalldata([
+    { data: primaryMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.CONTINUE },
+    { data: fallbackMulticall, onSuccess: OnStepSuccess.STOP, onFailure: OnStepFailure.REVERT },
+  ]);
+}
+
+/**
+ * Composable single-hop exact-input swap calldata builder supporting `direct`, `native`,
+ * `erc4626Asset`, and `nativeErc4626Asset` on either side, plus optional external-swap `fallback`.
+ */
+export function prepareExactInputSingleSwapCalldata(
+  options: PrepareSwapSettlementBase<ExactInputSingleParams>,
+): Hex {
+  const {
+    params,
+    simpleRouter,
+    input = DIRECT_INPUT,
+    output = DIRECT_OUTPUT,
+    refundRecipient = params.recipient,
+    chainId = null,
+    wrappedNative = null,
+    fallback,
+  } = options;
+
+  return prepareSwapWithSettlement({
+    poolTokenIn: params.tokenIn,
+    poolTokenOut: params.tokenOut,
+    recipient: params.recipient,
+    defaultMinOut: params.amountOutMinimum,
+    isExactOutput: false,
+    simpleRouter,
+    input,
+    output,
+    refundRecipient,
+    chainId,
+    wrappedNative,
+    fallback,
+    baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
+    encodePrimarySwap: (useThisPayer, swapRecipient) =>
+      useThisPayer
+        ? encodeExactInputSingleThisPayerCalldata({
+            ...params,
+            amountIn: PAYER_BALANCE,
+            recipient: swapRecipient,
+          })
+        : encodeExactInputSingleCalldata({ ...params, recipient: swapRecipient }),
+  });
+}
+
+/**
+ * Composable multihop exact-input swap calldata builder supporting `direct`, `native`,
+ * `erc4626Asset`, and `nativeErc4626Asset` on either side, plus optional external-swap `fallback`.
+ */
+export function prepareExactInputSwapCalldata(
+  options: PrepareSwapSettlementBase<ExactInputParams>,
+): Hex {
+  const {
+    params,
+    simpleRouter,
+    input = DIRECT_INPUT,
+    output = DIRECT_OUTPUT,
+    refundRecipient = params.recipient,
+    chainId = null,
+    wrappedNative = null,
+    fallback,
+  } = options;
+
+  const poolTokenIn = params.tokens[0];
+  const poolTokenOut = params.tokens[params.tokens.length - 1];
+  if (!poolTokenIn || !poolTokenOut) {
+    throw new Error("ExactInputParams.tokens must contain at least 2 tokens");
+  }
+
+  return prepareSwapWithSettlement({
+    poolTokenIn,
+    poolTokenOut,
+    recipient: params.recipient,
+    defaultMinOut: params.amountOutMinimum,
+    isExactOutput: false,
+    simpleRouter,
+    input,
+    output,
+    refundRecipient,
+    chainId,
+    wrappedNative,
+    fallback,
+    baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
+    encodePrimarySwap: (useThisPayer, swapRecipient) =>
+      useThisPayer
+        ? encodeExactInputThisPayerCalldata({
+            ...params,
+            amountIn: PAYER_BALANCE,
+            recipient: swapRecipient,
+          })
+        : encodeExactInputCalldata({ ...params, recipient: swapRecipient }),
+  });
+}
+
+/**
+ * Composable single-hop exact-output swap calldata builder supporting `direct`, `native`,
+ * `erc4626Asset`, and `nativeErc4626Asset` on either side, plus optional external-swap `fallback`.
+ */
+export function prepareExactOutputSingleSwapCalldata(
+  options: PrepareSwapSettlementBase<ExactOutputSingleParams>,
+): Hex {
+  const {
+    params,
+    simpleRouter,
+    input = DIRECT_INPUT,
+    output = DIRECT_OUTPUT,
+    refundRecipient = params.recipient,
+    chainId = null,
+    wrappedNative = null,
+    fallback,
+  } = options;
+
+  return prepareSwapWithSettlement({
+    poolTokenIn: params.tokenIn,
+    poolTokenOut: params.tokenOut,
+    recipient: params.recipient,
+    defaultMinOut: params.amountOut,
+    isExactOutput: true,
+    simpleRouter,
+    input,
+    output,
+    refundRecipient,
+    chainId,
+    wrappedNative,
+    fallback,
+    baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
+    encodePrimarySwap: (useThisPayer, swapRecipient) =>
+      useThisPayer
+        ? encodeExactOutputSingleThisPayerCalldata({ ...params, recipient: swapRecipient })
+        : encodeExactOutputSingleCalldata({ ...params, recipient: swapRecipient }),
+  });
+}
+
+/**
+ * Composable multihop exact-output swap calldata builder supporting `direct`, `native`,
+ * `erc4626Asset`, and `nativeErc4626Asset` on either side, plus optional external-swap `fallback`.
+ */
+export function prepareExactOutputSwapCalldata(
+  options: PrepareSwapSettlementBase<ExactOutputParams>,
+): Hex {
+  const {
+    params,
+    simpleRouter,
+    input = DIRECT_INPUT,
+    output = DIRECT_OUTPUT,
+    refundRecipient = params.recipient,
+    chainId = null,
+    wrappedNative = null,
+    fallback,
+  } = options;
+
+  const poolTokenIn = params.tokens[0];
+  const poolTokenOut = params.tokens[params.tokens.length - 1];
+  if (!poolTokenIn || !poolTokenOut) {
+    throw new Error("ExactOutputParams.tokens must contain at least 2 tokens");
+  }
+
+  return prepareSwapWithSettlement({
+    poolTokenIn,
+    poolTokenOut,
+    recipient: params.recipient,
+    defaultMinOut: params.amountOut,
+    isExactOutput: true,
+    simpleRouter,
+    input,
+    output,
+    refundRecipient,
+    chainId,
+    wrappedNative,
+    fallback,
+    baseExternalParams: fallback ? toExternalSwapParams(params, fallback) : undefined,
+    encodePrimarySwap: (useThisPayer, swapRecipient) =>
+      useThisPayer
+        ? encodeExactOutputThisPayerCalldata({ ...params, recipient: swapRecipient })
+        : encodeExactOutputCalldata({ ...params, recipient: swapRecipient }),
+  });
+}
