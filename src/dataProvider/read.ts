@@ -20,24 +20,6 @@ import {
   scaledBalanceToExternal,
 } from "../utils/poolState.js";
 
-const EMPTY_BIN_STATES_SCALED: BinStatesScaled = {
-  token0BalancesScaled: [],
-  token1BalancesScaled: [],
-  lengthsInUnits: [],
-  addFeeBuysE6: [],
-  addFeeSellsE6: [],
-  totalShares: [],
-};
-
-const EMPTY_BIN_STATES_EXTERNAL: BinStatesExternal = {
-  token0Balances: [],
-  token1Balances: [],
-  lengthsInUnits: [],
-  addFeeBuysE6: [],
-  addFeeSellsE6: [],
-  totalShares: [],
-};
-
 async function readPackedBinStatesBatch(
   publicClient: PublicClient,
   dataProviderAddress: Address,
@@ -166,7 +148,14 @@ export async function getBinStatesExternal(
   factoryAddress: Address,
 ): Promise<BinStatesExternal> {
   if (binIndices.length === 0) {
-    return EMPTY_BIN_STATES_EXTERNAL;
+    return {
+      token0Balances: [],
+      token1Balances: [],
+      lengthsInUnits: [],
+      addFeeBuysE6: [],
+      addFeeSellsE6: [],
+      totalShares: [],
+    };
   }
 
   const [immutables, batch] = await Promise.all([
@@ -196,7 +185,14 @@ export async function getBinStatesScaled(
   binIndices: number[],
 ): Promise<BinStatesScaled> {
   if (binIndices.length === 0) {
-    return EMPTY_BIN_STATES_SCALED;
+    return {
+      token0BalancesScaled: [],
+      token1BalancesScaled: [],
+      lengthsInUnits: [],
+      addFeeBuysE6: [],
+      addFeeSellsE6: [],
+      totalShares: [],
+    };
   }
 
   const batch = await readPackedBinStatesBatch(
